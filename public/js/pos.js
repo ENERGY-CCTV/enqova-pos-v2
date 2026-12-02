@@ -747,6 +747,7 @@ async function createInvoice() {
 
   if (result?.success) {
     currentInvoiceId = result.data.invoiceId;
+    try { localStorage.setItem('enqova_last_invoice_id', String(result.data.invoiceId)); } catch (e) {}
     window.lastInvoiceDetails = {
       invoiceNumber: result.data.invoiceNumber,
       total: result.data.total,
@@ -1010,6 +1011,7 @@ async function saveAsProforma() {
 
   if (result?.success) {
     currentInvoiceId = result.data.invoiceId;
+    try { localStorage.setItem('enqova_last_invoice_id', String(result.data.invoiceId)); } catch (e) {}
     window.lastInvoiceDetails = {
       invoiceNumber: result.data.invoiceNumber,
       total: result.data.total,
@@ -1025,103 +1027,43 @@ async function saveAsProforma() {
   }
 }
 
-// ─── PRINT ───
+// ─── PRINT & PDF ───
+function getLastInvoiceId() {
+  if (currentInvoiceId) return currentInvoiceId;
+  try {
+    const saved = localStorage.getItem('enqova_last_invoice_id');
+    return saved ? parseInt(saved, 10) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function printCurrentInvoice() {
   closeModal('successModal');
-  if (currentInvoiceId) await printInvoice(currentInvoiceId);
+  const id = getLastInvoiceId();
+  if (id) await printInvoice(id);
 }
 async function printLastInvoice() {
-  if (currentInvoiceId) await printInvoice(currentInvoiceId);
+  const id = getLastInvoiceId();
+  if (id) await printInvoice(id);
   else showToast('No invoice to print', 'warning');
+}
+async function downloadCurrentInvoicePDF(btnEl) {
+  const id = getLastInvoiceId();
+  if (id) await downloadInvoicePDF(id, btnEl);
+  else showToast('No invoice to download', 'warning');
+}
+async function downloadLastInvoicePDF(btnEl) {
+  const id = getLastInvoiceId();
+  if (id) await downloadInvoicePDF(id, btnEl);
+  else showToast('No invoice to download. Create an invoice or open Invoices page.', 'warning');
 }
 
 async function printInvoice(id) {
-  const data = await apiFetch(`/invoices/${id}/print`);
-  if (!data?.success) { showToast('Could not load invoice data', 'error'); return; }
-  const inv = data.data;
-  const s = inv.settings || {};
-
-  const itemsHtml = inv.items.map(i => `
-    <tr>
-      <td style="padding:7px 8px;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img src="${i.image_path || '/img/no-img.svg'}" onerror="this.src='/img/no-img.svg'" style="width:40px;height:40px;object-fit:cover;border-radius:4px;border:1px solid #eee;flex-shrink:0;">
-          <div>
-            <div style="font-weight:bold;">${i.product_name}${i.brand ? ' - ' + i.brand : ''} ${i.model || ''}</div>
-            ${i.description ? `<div style="font-size:11px;color:#666;margin-top:2px;">${i.description}</div>` : ''}
-          </div>
-        </div>
-      </td>
-      <td style="padding:7px 8px;font-family:monospace;font-size:11px;text-align:center;">${(i.serial_numbers || []).join(', ') || '-'}</td>
-      <td style="padding:7px 8px;text-align:center;">${i.quantity}</td>
-      <td style="padding:7px 8px;text-align:right;">Rs.${Number(i.unit_price).toFixed(2)}</td>
-      ${inv.payment_method === 'koko' ? '' : `<td style="padding:7px 8px;text-align:right;">${i.discount_amount > 0 ? 'Rs.' + Number(i.discount_amount).toFixed(2) : '-'}</td>`}
-      <td style="padding:7px 8px;text-align:right;font-weight:bold;">Rs.${Number(i.line_total).toFixed(2)}</td>
-    </tr>
-    ${i.warranty_months > 0 ? `<tr><td colspan="${inv.payment_method === 'koko' ? 5 : 6}" style="padding:2px 8px;font-size:10px;color:#666;">⚙ Warranty: ${i.warranty_months} months | S/N: ${(i.serial_numbers || []).join(', ') || 'N/A'}</td></tr>` : ''}`).join('');
-
-  const win = window.open('', '_blank', 'width=820,height=650');
-  if (!win) { showToast('Please allow popups to print', 'warning'); return; }
-  win.document.write(`<!DOCTYPE html><html><head><title>Invoice ${inv.invoice_number}</title><style>
-*{margin:0;padding:0;box-sizing:border-box;}body{font-family:Arial,sans-serif;font-size:13px;padding:20px;color:#000;}
-.hdr{text-align:center;border-bottom:2px solid #003366;padding-bottom:12px;margin-bottom:14px;}.co-name{font-size:24px;font-weight:bold;color:#003366;}.co-sub{font-size:11px;color:#555;margin-top:3px;}
-.meta{display:flex;justify-content:space-between;margin-bottom:12px;}.meta-box{background:#f5f5f5;border:1px solid #ddd;border-radius:6px;padding:8px 14px;font-size:12px;}
-table{width:100%;border-collapse:collapse;margin-bottom:14px;}thead th{background:#003366;color:#fff;padding:8px;font-size:11px;text-align:left;}
-tbody tr:nth-child(even){background:#f9f9f9;}tbody td{border-bottom:1px solid #eee;}
-.totals{margin-left:auto;width:260px;}.totals td{padding:5px 10px;font-size:12px;}.totals tr:last-child{background:#003366;color:#fff;font-weight:bold;font-size:15px;}
-.footer{text-align:center;border-top:1px solid #ccc;margin-top:20px;padding-top:10px;font-size:11px;color:#666;}
-.sig{display:flex;justify-content:space-between;margin-top:30px;}.sig div{border-top:1px solid #333;padding-top:4px;min-width:160px;text-align:center;font-size:12px;}
-@media print{.no-print{display:none} @page { margin: 0; } body { padding: 10mm; } }
-</style></head><body>
-<div class="hdr" style="border-bottom:none; padding-bottom:0;"><img src="/img/INV%202.jpg" style="width:100%; max-height:220px; object-fit:contain; margin-bottom:8px;" alt="ENQOVA"></div>
-<div class="meta">
-  <div class="meta-box"><b>Invoice:</b> ${inv.invoice_number}<br><b>Date:</b> ${inv.invoice_date}<br><b>Branch:</b> ${inv.branch_name}</div>
-  <div class="meta-box"><b>Cashier:</b> ${inv.cashier_name || '-'}<br><b>Payment:</b> ${inv.payment_method}${inv.payment_status && inv.payment_status.toLowerCase() === 'credit' ? '' : '<br><b>Status:</b> ' + (inv.payment_status || '').toUpperCase()}</div>
-</div>
-${inv.customer_name ? `<div style="border:1px solid #ddd;border-radius:6px;padding:8px 14px;font-size:12px;margin-bottom:12px;"><b>Customer:</b> ${inv.customer_name} &nbsp;|&nbsp; <b>Phone:</b> ${inv.customer_phone || '-'} &nbsp;|&nbsp; <b>NIC:</b> ${inv.customer_nic || '-'}</div>` : ''}
-<table><thead><tr><th>Product</th><th style="text-align:center;">Serial No(s)</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Unit Price</th>${inv.payment_method === 'koko' ? '' : '<th style="text-align:right;">Discount</th>'}<th style="text-align:right;">Total</th></tr></thead><tbody>${itemsHtml}</tbody></table>
-<table class="totals">
-
-  ${inv.payment_method !== 'koko' && inv.discount_amount > 0 ? `<tr><td>Discount</td><td style="text-align:right;">Rs.${Number(inv.discount_amount).toFixed(2)}</td></tr>` : ''}
-  ${inv.payment_method === 'koko' && inv.koko_charge > 0 ? `<tr><td>Promotional Discount Removal</td><td style="text-align:right;">Rs.${Number(inv.koko_charge).toFixed(2)}</td></tr>` : ''}
-  ${inv.vat_amount > 0 ? `<tr><td>VAT (${inv.vat_rate}%)</td><td style="text-align:right;">Rs.${Number(inv.vat_amount).toFixed(2)}</td></tr>` : ''}
-  <tr><td>GRAND TOTAL</td><td style="text-align:right;">Rs.${Number(inv.total).toFixed(2)}</td></tr>
-</table>
-<div class="sig"><div>Customer Signature</div><div>Authorized Signature</div></div>
-
-<div class="terms-container" style="margin-top: 25px; font-size: 10px; line-height: 1.4; border-top: 1px solid #ccc; padding-top: 10px;">
-  <div style="display:flex; justify-content: space-between;">
-    <div style="flex: 1; padding-right: 20px;">
-      <div style="font-weight: bold; margin-bottom: 5px; text-decoration: underline;">TERMS AND CONDITIONS</div>
-      <ol style="margin-left: 15px; margin-bottom: 10px;">
-        <li>Ownership of goods remains with ENQOVA SMART LIFE until full payment is received.</li>
-        <li>Installation and wiring charges may vary based on site conditions and distance.</li>
-
-        <li>Late payments may be charged 18% annual interest.</li>
-        <li>Returned cheques will incur additional bank charges.</li>
-        <li>All disputes are subject to the jurisdiction of Colombo courts.</li>
-        <li>Warranty claims require the original invoice and warranty sticker.</li>
-        <li>No warranty will be given for chip burnt, physical damages, corroded, misuse, Negligence or improper operations, power Fluctuations, lightning strikes, Item loss or any other natural disasters sabotage or accidents.</li>
-        <li>Warranty does not include onsite service. Onsite service will be charged for per visit basis.</li>
-        <li>Repairs or replacements may take 14–30 working days.</li>
-        <li>Goods sold are non-refundable and non-exchangeable.</li>
-        <li>Warranty becomes void if repaired or modified by unauthorized persons.</li>
-        <li>The terms and conditions of this Invoice shall be limited in this Document and no other representations, terms, conditions or provisions either written or otherwise shall be accepted as adding to or subtracting form these terms or conditions.</li>
-        <li>Customers are responsible for account passwords and login details.</li>
-      </ol>
-    </div>
-
-  </div>
-
-  <div style="font-weight: bold; font-style: italic; border-top: 1px solid #ccc; padding-top: 8px; margin-top: 5px;">
-    I have clearly understood that the warranty is not valid due to the above instances & terms and conditions. I have received the abovementioned Goods in good condition with all the accessories & I agree to pay the amount in the Invoice value.
-  </div>
-</div>
-
-<div class="footer" style="margin-top: 15px;">${s.footer_text || 'Thank you for choosing ENQOVA!'}</div>
-<script>setTimeout(()=>{window.print();},500);<\/script>
-</body></html>`);
-  win.document.close();
+  if (typeof printInvoiceSmart === 'function') {
+    return printInvoiceSmart(id);
+  }
+  showToast('Print helper not loaded', 'error');
 }
 
 const jobsheetItemMapping = {
@@ -1321,6 +1263,8 @@ async function loadInvoiceForEditing(id) {
     if (loadDraftBtn) loadDraftBtn.style.display = 'none';
     const printLastBtn = document.getElementById('printLastBtn');
     if (printLastBtn) printLastBtn.style.display = 'none';
+    const pdfLastBtn = document.getElementById('pdfLastBtn');
+    if (pdfLastBtn) pdfLastBtn.style.display = 'none';
     const waBtn = document.getElementById('waBtn');
     if (waBtn) waBtn.style.display = 'none';
 

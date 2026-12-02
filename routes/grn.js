@@ -81,35 +81,53 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST /api/grn (Create)
+// POST /api/grn (Create) - duplicate-safe & compatible with both MySQL and SQLite
 router.post('/', async (req, res) => {
+  const db = getDB();
+  let insertedGrnId = null;
   try {
-    const db = getDB();
     const { supplier_id, branch_id, grn_date, notes, reference_no, items } = req.body;
     if (!items || !items.length) return res.status(400).json({ success: false, message: 'No items' });
     if (!branch_id) return res.status(400).json({ success: false, message: 'Branch required' });
     const bid = parseInt(branch_id);
+    const sid = supplier_id ? parseInt(supplier_id) : null;
+
+    // Generate unique GRN number (prevent duplicate GRN numbers)
+    let grnNumber = null;
+    for (let attempts = 0; attempts < 5; attempts++) {
+      const candidate = await generateNumber('GRN', 'grn', 'grn_number', db);
+      const dup = await db.query('SELECT id FROM grn WHERE grn_number = $1', [candidate]);
+      if (!dup.rows.length) {
+        grnNumber = candidate;
+        break;
+      }
+    }
+    if (!grnNumber) {
+      grnNumber = `GRN-${Date.now()}`;
+    }
+
     let total = 0;
-    items.forEach(i => { total += (i.unit_cost || 0) * i.quantity; });
-    const grnNumber = await generateNumber('GRN', 'grn', 'grn_number', db);
+    items.forEach(i => { total += (parseFloat(i.unit_cost) || 0) * (parseInt(i.quantity) || 0); });
+
     const result = await db.query(
       'INSERT INTO grn (grn_number, supplier_id, branch_id, user_id, grn_date, total_amount, notes, reference_no) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
-      [grnNumber, supplier_id || null, bid, req.user.id, grn_date || new Date().toISOString().split('T')[0], total, notes || null, reference_no || null]
+      [grnNumber, sid, bid, req.user.id, grn_date || new Date().toISOString().split('T')[0], total, notes || null, reference_no || null]
     );
     const grnId = result.rows[0].id;
+    insertedGrnId = grnId;
 
     for (const item of items) {
       const pid = parseInt(item.product_id);
       const qty = parseInt(item.quantity);
       const cost = parseFloat(item.unit_cost || 0);
-      const serials = item.serial_numbers || [];
+      const serials = Array.isArray(item.serial_numbers) ? item.serial_numbers : [];
       const serialsJson = JSON.stringify(serials);
 
       await db.query(
         'INSERT INTO grn_items (grn_id, product_id, quantity, unit_cost, serial_numbers, total_cost) VALUES ($1,$2,$3,$4,$5,$6)',
         [grnId, pid, qty, cost, serialsJson, cost * qty]
       );
-      // Update stock
+      // Update stock (INSERT IGNORE is translated to INSERT OR IGNORE for SQLite in db.js)
       await db.query(
         'INSERT IGNORE INTO product_stock (product_id, branch_id, quantity, min_quantity) VALUES ($1,$2,0,5)',
         [pid, bid]
@@ -138,6 +156,16 @@ router.post('/', async (req, res) => {
     }
     res.json({ success: true, data: { id: grnId, grn_number: grnNumber }, message: 'GRN created & stock updated' });
   } catch (err) {
+    // Clean up partial GRN header if item insertion failed before completion
+    if (insertedGrnId) {
+      try {
+        await db.query('DELETE FROM grn_items WHERE grn_id = $1', [insertedGrnId]);
+        await db.query('DELETE FROM grn WHERE id = $1', [insertedGrnId]);
+      } catch (cleanupErr) {
+        console.error('[GRN CLEANUP ERROR]', cleanupErr.message);
+      }
+    }
+    console.error('[GRN CREATE ERROR]', err);
     res.status(500).json({ success: false, message: err.message });
   }
 });

@@ -182,6 +182,7 @@
           </button>
           <div style="display:flex;gap:8px;margin-top:8px;">
             <button class="btn btn-ghost w-100" style="font-size:12px;padding:8px;" id="printLastBtn" onclick="printLastInvoice()">🖨 Print</button>
+            <button class="btn btn-primary w-100" style="font-size:12px;padding:8px;" id="pdfLastBtn" onclick="downloadLastInvoicePDF(this)">⬇ PDF</button>
             <button class="btn btn-secondary w-100" style="font-size:12px;padding:8px;background:#25D366;color:#fff;border:none;" id="waBtn" onclick="sendWhatsAppInvoice()">📲 WhatsApp</button>
           </div>
         </div>
@@ -229,8 +230,9 @@
     <div class="modal-title" style="font-size:20px;margin-bottom:8px;">Invoice Created!</div>
     <div id="successInvNumber" style="color:var(--accent);font-size:18px;font-weight:700;margin-bottom:16px;"></div>
     <div id="successTotal" style="font-size:24px;font-weight:800;color:var(--green);margin-bottom:20px;"></div>
-    <div style="display:flex;gap:10px;justify-content:center;">
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
       <button class="btn btn-secondary" onclick="closeModal('successModal');clearCart();">New Invoice</button>
+      <button class="btn btn-success" id="downloadCurrentPdfBtn" onclick="downloadCurrentInvoicePDF(this)">⬇ Download PDF</button>
       <button class="btn btn-primary" onclick="printCurrentInvoice()">🖨 Print Invoice</button>
     </div>
   </div>
@@ -252,6 +254,8 @@
 
 <div id="toast-container"></div>
 <script src="/js/app.js"></script>
+<script src="/js/html2pdf.bundle.min.js"></script>
+<script src="/js/invoice-pdf.js"></script>
 <script src="/js/pos.js"></script>
 </body>
 </html>
